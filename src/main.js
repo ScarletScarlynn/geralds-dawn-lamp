@@ -1,37 +1,52 @@
 import { LAMP_POSITIONS, createGerald, nudge, step } from './wobble.js';
 import { createLampState, getNextLampIndex, hatch, isDawnComplete, resetLampState, recordRopeBump } from './lamps.js';
-import { createJointJar } from './jointjar.js';
+import { ensureAudio, playLampLight, playWobbleBonk, playSunrise } from './audio.js';
+import { formatIncidentEntry, getCrumbLabel } from './incident-log.js';
 
 const canvas = document.getElementById('floor');
+const stage = document.getElementById('stage');
 const ctx = canvas.getContext('2d');
+const hintLamp = document.getElementById('hint-lamp');
+const incidentList = document.getElementById('incident-list');
+const restartBtn = document.getElementById('restart-button');
 let width, height, dpr;
 let gerald = createGerald();
 let lampState = createLampState();
 let time = 0;
 let last = performance.now();
 let lastRopeBump = -1;
+let lastWrongLamp = -1;
+
+function updatePanel() {
+  const next = getNextLampIndex(lampState);
+  hintLamp.textContent = next === null ? '☀️ Sunrise!' : `Lamp ${next + 1}`;
+  if (lampState.incidents.length === 0) {
+    incidentList.innerHTML = '<li class="empty">No sleepy mishaps yet.</li>';
+  } else {
+    incidentList.innerHTML = lampState.incidents.slice().reverse().map(inc => `<li>${formatIncidentEntry(inc)}</li>`).join('');
+  }
+  restartBtn.hidden = !isDawnComplete(lampState);
+}
+
+function applyLampState(nextState) {
+  lampState = nextState;
+  updatePanel();
+}
+updatePanel();
 
 function resize() {
   dpr = Math.min(window.devicePixelRatio || 1, 2);
-  width = window.innerWidth;
-  height = window.innerHeight;
-  canvas.width = width * dpr;
-  canvas.height = height * dpr;
+  width = stage.clientWidth;
+  height = stage.clientHeight;
+  canvas.width = Math.max(1, width * dpr);
+  canvas.height = Math.max(1, height * dpr);
   canvas.style.width = width + 'px';
   canvas.style.height = height + 'px';
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 window.addEventListener('resize', resize);
+new ResizeObserver(resize).observe(stage);
 resize();
-
-const jointJar = createJointJar(document.getElementById('museum'));
-jointJar.restartBtn.addEventListener('click', () => {
-  lampState = resetLampState(lampState);
-  gerald = createGerald();
-  time = 0;
-  jointJar.hideRestart();
-  jointJar.update(lampState);
-});
 
 function toMuseum(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
@@ -65,7 +80,7 @@ function drawFloor() {
 function drawLamp(lamp, index, nextIndex) {
   const x = lamp.x * width;
   const y = lamp.y * height;
-  const lampRadius = Math.min(width, height) * 0.025;
+  const lampRadius = Math.max(5, Math.min(width, height) * 0.025);
   const isHatched = lampState.hatched[index];
   const isNext = index === nextIndex;
 
@@ -125,7 +140,7 @@ function drawLamp(lamp, index, nextIndex) {
 function drawGerald(g) {
   const x = g.x * width;
   const y = g.y * height;
-  const r = g.radius * Math.min(width, height);
+  const r = Math.max(g.radius * Math.min(width, height), 8);
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(g.angle);
@@ -155,7 +170,7 @@ function drawGerald(g) {
 function lampAtPoint(normX, normY) {
   const px = normX * width;
   const py = normY * height;
-  const tapRadius = Math.min(width, height) * 0.07;
+  const tapRadius = Math.max(44, Math.min(width, height) * 0.08);
   for (let i = 0; i < LAMP_POSITIONS.length; i++) {
     if (lampState.hatched[i]) continue;
     const lamp = LAMP_POSITIONS[i];
@@ -189,7 +204,7 @@ function bounceGeraldFromLamp(index) {
 }
 
 function hitBoundary(prev, curr) {
-  const r = curr.radius;
+  const r = curr.radius || 0.05;
   return (curr.x <= r && prev.x > r) || (curr.x >= 1 - r && prev.x < 1 - r) ||
          (curr.y <= r && prev.y > r) || (curr.y >= 1 - r && prev.y < 1 - r);
 }
@@ -214,20 +229,30 @@ function loop(now) {
     if (time - lastRopeBump >= 0.6) {
       lampState = recordRopeBump(lampState, time);
       lastRopeBump = time;
+      updatePanel();
     }
   }
 
   const hitIndex = hitLampByGerald();
   if (hitIndex !== null) {
-    const beforeCount = lampState.incidents.length;
-    lampState = hatch(lampState, hitIndex, time);
-    if (lampState.incidents.length > beforeCount) {
-      bounceGeraldFromLamp(hitIndex);
+    const next = getNextLampIndex(lampState);
+    if (hitIndex === next) {
+      const before = lampState;
+      applyLampState(hatch(lampState, hitIndex, time));
+      if (lampState.nextIndex > before.nextIndex) {
+        playLampLight();
+        if (isDawnComplete(lampState)) playSunrise();
+      }
+    } else if (time - lastWrongLamp >= 0.8) {
+      const before = lampState;
+      applyLampState(hatch(lampState, hitIndex, time));
+      if (lampState.incidents.length > before.incidents.length) {
+        bounceGeraldFromLamp(hitIndex);
+        lastWrongLamp = time;
+        playWobbleBonk();
+      }
     }
   }
-
-  jointJar.update(lampState);
-  if (isDawnComplete(lampState)) jointJar.showRestart();
 
   draw();
   requestAnimationFrame(loop);
@@ -235,12 +260,27 @@ function loop(now) {
 
 canvas.addEventListener('pointerdown', (event) => {
   event.preventDefault();
+  ensureAudio();
+  canvas.focus({ preventScroll: true });
   const p = toMuseum(event.clientX, event.clientY);
   const tapped = lampAtPoint(p.x, p.y);
   if (tapped !== null) {
-    lampState = hatch(lampState, tapped, time);
-    jointJar.update(lampState);
-    if (isDawnComplete(lampState)) jointJar.showRestart();
+    const next = getNextLampIndex(lampState);
+    if (tapped === next) {
+      const before = lampState;
+      applyLampState(hatch(lampState, tapped, time));
+      if (lampState.nextIndex > before.nextIndex) {
+        playLampLight();
+        if (isDawnComplete(lampState)) playSunrise();
+      }
+    } else if (time - lastWrongLamp >= 0.8) {
+      const before = lampState;
+      applyLampState(hatch(lampState, tapped, time));
+      if (lampState.incidents.length > before.incidents.length) {
+        lastWrongLamp = time;
+        playWobbleBonk();
+      }
+    }
     return;
   }
   const dx = p.x - gerald.x;
@@ -251,6 +291,7 @@ canvas.addEventListener('pointerdown', (event) => {
 });
 
 window.addEventListener('keydown', (event) => {
+  ensureAudio();
   const key = event.key;
   let dx = 0, dy = 0;
   if (key === 'ArrowLeft') dx = -0.1;
@@ -262,5 +303,14 @@ window.addEventListener('keydown', (event) => {
   gerald = nudge(gerald, dx, dy);
 });
 
-jointJar.update(lampState);
+restartBtn.addEventListener('click', () => {
+  lampState = resetLampState(lampState);
+  gerald = createGerald();
+  time = 0;
+  lastRopeBump = -1;
+  lastWrongLamp = -1;
+  restartBtn.hidden = true;
+  updatePanel();
+});
+
 requestAnimationFrame(loop);
