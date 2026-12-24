@@ -50,17 +50,18 @@
     #panel {
       width:100%;
       min-width:0;
-      height: clamp(150px, 28vh, 220px);
+      height: clamp(90px, 26vh, 190px);
       min-height:0;
-      max-height:45vh;
+      max-height:38vh;
       border-left:none;
       border-top:1px solid var(--line);
-      padding:10px 12px;
+      padding:8px 10px;
       flex-direction:column;
+      gap:8px;
     }
-    #panel h1 { font-size:1.1rem; }
-    #panel .hint { font-size:0.9rem; }
-    #panel ul { flex:1; font-size:0.8rem; }
+    #panel h1 { font-size:1.05rem; margin:0; }
+    #panel .hint { font-size:0.88rem; min-height:20px; }
+    #panel ul { flex:1; font-size:0.78rem; gap:4px; }
   }
   @media (min-width: 1200px) {
     :root { --panel-w: 340px; }

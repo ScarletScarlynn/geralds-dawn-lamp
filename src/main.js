@@ -86,7 +86,7 @@ function drawFloor() {
 function drawLamp(lamp, index, nextIndex) {
   const x = lamp.x * width;
   const y = lamp.y * height;
-  const lampRadius = Math.min(width, height) * 0.025;
+  const lampRadius = Math.max(5, Math.min(width, height) * 0.025);
   const isHatched = lampState.hatched[index];
   const isNext = index === nextIndex;
 
@@ -146,7 +146,7 @@ function drawLamp(lamp, index, nextIndex) {
 function drawGerald(g) {
   const x = g.x * width;
   const y = g.y * height;
-  const r = g.radius * Math.min(width, height);
+  const r = Math.max(g.radius * Math.min(width, height), 8);
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(g.angle);
@@ -176,7 +176,7 @@ function drawGerald(g) {
 function lampAtPoint(normX, normY) {
   const px = normX * width;
   const py = normY * height;
-  const tapRadius = Math.max(48, Math.min(width, height) * 0.1);
+  const tapRadius = Math.max(44, Math.min(width, height) * 0.08);
   for (let i = 0; i < LAMP_POSITIONS.length; i++) {
     if (lampState.hatched[i]) continue;
     const lamp = LAMP_POSITIONS[i];
