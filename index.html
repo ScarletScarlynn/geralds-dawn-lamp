@@ -11,7 +11,7 @@ html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; over
 #floor { display:block; width:100%; height:100%; touch-action:none; background:#171225; cursor:pointer; outline:none; }
 #hint-lamp { position:absolute; top:12px; left:50%; transform:translateX(-50%); background:#251e38cc; color:#ffe0a0; padding:6px 14px; border-radius:999px; font:600 14px/1.4 sans-serif; pointer-events:none; z-index:2; }
 #incident-list { position:absolute; right:12px; top:12px; max-height:35vh; overflow:auto; list-style:none; margin:0; padding:8px 10px; background:#251e38bb; color:#cdbfe8; border-radius:12px; font:12px/1.5 sans-serif; z-index:2; pointer-events:auto; touch-action:pan-y; overscroll-behavior:contain; }
-#incident-list::before { content:"Joint Jar"; display:block; color:#e8dcc8; font-weight:bold; font-size:12px; margin-bottom:4px; border-bottom:1px solid #3b3450; padding-bottom:4px; }
+#incident-list::before { content:attr(data-label) " · Joint Jar"; display:block; color:#e8dcc8; font-weight:bold; font-size:12px; margin-bottom:4px; border-bottom:1px solid #3b3450; padding-bottom:4px; }
 #incident-list li { white-space:nowrap; }
 #incident-list time { margin-right:8px; color:#9b8ab8; font-variant-numeric:tabular-nums; }
 #incident-list .empty { color:#7b6f96; }
@@ -23,7 +23,7 @@ html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; over
   <div id='stage'>
     <canvas id='floor' tabindex='0'></canvas>
     <span id='hint-lamp' aria-live='polite'>Lamp 1</span>
-    <ul id='incident-list' aria-live='polite'></ul>
+    <ul id='incident-list' aria-live='polite' data-label='0 crumbs'></ul>
     <button id='restart-button' class='restart-button' hidden>Restart at sunrise</button>
   </div>
 </main>

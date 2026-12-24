@@ -20,6 +20,7 @@ let lastWrongLamp = -1;
 function updatePanel() {
   const next = getNextLampIndex(lampState);
   hintLamp.textContent = next === null ? '☀️ Sunrise!' : `Lamp ${next + 1}`;
+  incidentList.dataset.label = getCrumbLabel(lampState.incidents.length);
   if (lampState.incidents.length === 0) {
     incidentList.innerHTML = '<li class="empty">No sleepy mishaps yet.</li>';
   } else {
