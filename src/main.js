@@ -2,24 +2,56 @@ import { LAMP_POSITIONS, createGerald, nudge, step } from './wobble.js';
 import { createLampState, getNextLampIndex, hatch } from './lamps.js';
 
 const canvas = document.getElementById('floor');
+const stage = document.getElementById('stage');
 const ctx = canvas.getContext('2d');
+const hintLamp = document.getElementById('hint-lamp');
+const incidentList = document.getElementById('incident-list');
 let width, height, dpr;
 let gerald = createGerald();
 let lampState = createLampState();
 let time = 0;
 let last = performance.now();
 
+function formatTime(t) {
+  const s = Math.max(0, Math.floor(t));
+  const m = Math.floor(s / 60);
+  const sec = String(s % 60).padStart(2, '0');
+  return `${m}:${sec}`;
+}
+
+function updatePanel() {
+  const next = getNextLampIndex(lampState);
+  hintLamp.textContent = next === null ? '☀️ Sunrise!' : `Lamp ${next + 1}`;
+  if (lampState.incidents.length === 0) {
+    incidentList.innerHTML = '<li class="empty">No sleepy mishaps yet.</li>';
+    return;
+  }
+  incidentList.innerHTML = lampState.incidents.slice().reverse().map(inc => {
+    const text = inc.type === 'wrong-lamp'
+      ? `Wrong lamp ${inc.lampIndex + 1} (needed ${inc.expected + 1})`
+      : `Rope bump`;
+    return `<li><time>${formatTime(inc.timestamp)}</time>${text}</li>`;
+  }).join('');
+}
+
+function applyLampState(nextState) {
+  lampState = nextState;
+  updatePanel();
+}
+updatePanel();
+
 function resize() {
   dpr = Math.min(window.devicePixelRatio || 1, 2);
-  width = window.innerWidth;
-  height = window.innerHeight;
-  canvas.width = width * dpr;
-  canvas.height = height * dpr;
+  width = stage.clientWidth;
+  height = stage.clientHeight;
+  canvas.width = Math.max(1, width * dpr);
+  canvas.height = Math.max(1, height * dpr);
   canvas.style.width = width + 'px';
   canvas.style.height = height + 'px';
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 window.addEventListener('resize', resize);
+new ResizeObserver(resize).observe(stage);
 resize();
 
 function toMuseum(clientX, clientY) {
@@ -54,7 +86,7 @@ function drawFloor() {
 function drawLamp(lamp, index, nextIndex) {
   const x = lamp.x * width;
   const y = lamp.y * height;
-  const lampRadius = Math.min(width, height) * 0.025;
+  const lampRadius = Math.max(5, Math.min(width, height) * 0.025);
   const isHatched = lampState.hatched[index];
   const isNext = index === nextIndex;
 
@@ -114,7 +146,7 @@ function drawLamp(lamp, index, nextIndex) {
 function drawGerald(g) {
   const x = g.x * width;
   const y = g.y * height;
-  const r = g.radius * Math.min(width, height);
+  const r = Math.max(g.radius * Math.min(width, height), 8);
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(g.angle);
@@ -144,7 +176,7 @@ function drawGerald(g) {
 function lampAtPoint(normX, normY) {
   const px = normX * width;
   const py = normY * height;
-  const tapRadius = Math.min(width, height) * 0.07;
+  const tapRadius = Math.max(44, Math.min(width, height) * 0.08);
   for (let i = 0; i < LAMP_POSITIONS.length; i++) {
     if (lampState.hatched[i]) continue;
     const lamp = LAMP_POSITIONS[i];
@@ -194,9 +226,9 @@ function loop(now) {
 
   const hitIndex = hitLampByGerald();
   if (hitIndex !== null) {
-    const beforeCount = lampState.incidents.length;
-    lampState = hatch(lampState, hitIndex, time);
-    if (lampState.incidents.length > beforeCount) {
+    const before = lampState;
+    applyLampState(hatch(lampState, hitIndex, time));
+    if (lampState.incidents.length > before.incidents.length) {
       bounceGeraldFromLamp(hitIndex);
     }
   }
@@ -207,10 +239,11 @@ function loop(now) {
 
 canvas.addEventListener('pointerdown', (event) => {
   event.preventDefault();
+  canvas.focus({ preventScroll: true });
   const p = toMuseum(event.clientX, event.clientY);
   const tapped = lampAtPoint(p.x, p.y);
   if (tapped !== null) {
-    lampState = hatch(lampState, tapped, time);
+    applyLampState(hatch(lampState, tapped, time));
     return;
   }
   const dx = p.x - gerald.x;
