@@ -1,9 +1,11 @@
 import { LAMP_POSITIONS, createGerald, nudge, step } from './wobble.js';
+import { createLampState, getNextLampIndex, hatch } from './lamps.js';
 
 const canvas = document.getElementById('floor');
 const ctx = canvas.getContext('2d');
 let width, height, dpr;
 let gerald = createGerald();
+let lampState = createLampState();
 let time = 0;
 let last = performance.now();
 
@@ -49,20 +51,64 @@ function drawFloor() {
   }
 }
 
-function drawLamp(lamp) {
+function drawLamp(lamp, index, nextIndex) {
   const x = lamp.x * width;
   const y = lamp.y * height;
-  ctx.beginPath();
-  ctx.arc(x, y, Math.min(width, height) * 0.025, 0, Math.PI * 2);
-  ctx.fillStyle = '#3b3450';
-  ctx.fill();
-  ctx.strokeStyle = '#574a6f';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(x, y, Math.min(width, height) * 0.012, 0, Math.PI * 2);
-  ctx.fillStyle = '#262038';
-  ctx.fill();
+  const lampRadius = Math.min(width, height) * 0.025;
+  const isHatched = lampState.hatched[index];
+  const isNext = index === nextIndex;
+
+  if (isHatched) {
+    const glowRadius = lampRadius * 3 + Math.sin(time * 2.2) * lampRadius * 0.35;
+    const gradient = ctx.createRadialGradient(x, y, lampRadius * 0.2, x, y, glowRadius);
+    gradient.addColorStop(0, 'rgba(255, 190, 90, 0.75)');
+    gradient.addColorStop(0.45, 'rgba(255, 150, 60, 0.25)');
+    gradient.addColorStop(1, 'rgba(255, 120, 40, 0)');
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.arc(x, y, glowRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(x, y, lampRadius, 0, Math.PI * 2);
+    ctx.fillStyle = '#f7c86b';
+    ctx.fill();
+    ctx.strokeStyle = '#ffe0a0';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, y, lampRadius * 0.45, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff3cf';
+    ctx.fill();
+  } else {
+    ctx.beginPath();
+    ctx.arc(x, y, lampRadius, 0, Math.PI * 2);
+    ctx.fillStyle = '#3b3450';
+    ctx.fill();
+    ctx.strokeStyle = '#574a6f';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, y, lampRadius * 0.48, 0, Math.PI * 2);
+    ctx.fillStyle = '#262038';
+    ctx.fill();
+  }
+
+  if (isNext && nextIndex !== null && !isHatched) {
+    const pulse = (Math.sin(time * 5) + 1) / 2;
+    const hintRadius = lampRadius * (1.9 + pulse * 0.5);
+    ctx.beginPath();
+    ctx.arc(x, y, hintRadius, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(255, 225, 130, ${0.45 + pulse * 0.45})`;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    ctx.fillStyle = `rgba(255, 235, 175, ${0.7 + pulse * 0.3})`;
+    ctx.font = `${Math.max(11, Math.min(width, height) * 0.035)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText('next', x, y - lampRadius * 2.6);
+  }
 }
 
 function drawGerald(g) {
@@ -95,9 +141,48 @@ function drawGerald(g) {
   ctx.restore();
 }
 
+function lampAtPoint(normX, normY) {
+  const px = normX * width;
+  const py = normY * height;
+  const tapRadius = Math.min(width, height) * 0.07;
+  for (let i = 0; i < LAMP_POSITIONS.length; i++) {
+    if (lampState.hatched[i]) continue;
+    const lamp = LAMP_POSITIONS[i];
+    const lx = lamp.x * width;
+    const ly = lamp.y * height;
+    if (Math.hypot(px - lx, py - ly) <= tapRadius) return i;
+  }
+  return null;
+}
+
+function hitLampByGerald() {
+  for (let i = 0; i < LAMP_POSITIONS.length; i++) {
+    if (lampState.hatched[i]) continue;
+    const lamp = LAMP_POSITIONS[i];
+    const gx = gerald.x * width;
+    const gy = gerald.y * height;
+    const lx = lamp.x * width;
+    const ly = lamp.y * height;
+    const hitDist = gerald.radius * Math.min(width, height) + Math.min(width, height) * 0.025;
+    if (Math.hypot(gx - lx, gy - ly) <= hitDist) return i;
+  }
+  return null;
+}
+
+function bounceGeraldFromLamp(index) {
+  const lamp = LAMP_POSITIONS[index];
+  const dx = gerald.x - lamp.x;
+  const dy = gerald.y - lamp.y;
+  const len = Math.hypot(dx, dy) || 1;
+  gerald = nudge(gerald, (dx / len) * 0.08, (dy / len) * 0.08);
+}
+
 function draw() {
   drawFloor();
-  for (const lamp of LAMP_POSITIONS) drawLamp(lamp);
+  const nextIndex = getNextLampIndex(lampState);
+  for (let i = 0; i < LAMP_POSITIONS.length; i++) {
+    drawLamp(LAMP_POSITIONS[i], i, nextIndex);
+  }
   drawGerald(gerald);
 }
 
@@ -106,6 +191,16 @@ function loop(now) {
   last = now;
   time += dt;
   gerald = step(gerald, dt, time);
+
+  const hitIndex = hitLampByGerald();
+  if (hitIndex !== null) {
+    const beforeCount = lampState.incidents.length;
+    lampState = hatch(lampState, hitIndex, time);
+    if (lampState.incidents.length > beforeCount) {
+      bounceGeraldFromLamp(hitIndex);
+    }
+  }
+
   draw();
   requestAnimationFrame(loop);
 }
@@ -113,6 +208,11 @@ function loop(now) {
 canvas.addEventListener('pointerdown', (event) => {
   event.preventDefault();
   const p = toMuseum(event.clientX, event.clientY);
+  const tapped = lampAtPoint(p.x, p.y);
+  if (tapped !== null) {
+    lampState = hatch(lampState, tapped, time);
+    return;
+  }
   const dx = p.x - gerald.x;
   const dy = p.y - gerald.y;
   const length = Math.hypot(dx, dy) || 1;
