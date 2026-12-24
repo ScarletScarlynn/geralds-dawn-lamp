@@ -1,5 +1,6 @@
 import { LAMP_POSITIONS, createGerald, nudge, step } from './wobble.js';
-import { createLampState, getNextLampIndex, hatch } from './lamps.js';
+import { createLampState, getNextLampIndex, hatch, isDawnComplete } from './lamps.js';
+import { ensureAudio, playLampLight, playWobbleBonk, playSunrise } from './audio.js';
 
 const canvas = document.getElementById('floor');
 const stage = document.getElementById('stage');
@@ -227,9 +228,16 @@ function loop(now) {
   const hitIndex = hitLampByGerald();
   if (hitIndex !== null) {
     const before = lampState;
+    const beforeNext = before.nextIndex;
+    const beforeIncidents = before.incidents.length;
     applyLampState(hatch(lampState, hitIndex, time));
-    if (lampState.incidents.length > before.incidents.length) {
+    if (lampState.nextIndex > beforeNext) {
+      playLampLight();
+      if (isDawnComplete(lampState)) playSunrise();
+    }
+    if (lampState.incidents.length > beforeIncidents) {
       bounceGeraldFromLamp(hitIndex);
+      playWobbleBonk();
     }
   }
 
@@ -239,11 +247,20 @@ function loop(now) {
 
 canvas.addEventListener('pointerdown', (event) => {
   event.preventDefault();
+  ensureAudio();
   canvas.focus({ preventScroll: true });
   const p = toMuseum(event.clientX, event.clientY);
   const tapped = lampAtPoint(p.x, p.y);
   if (tapped !== null) {
+    const beforeNext = lampState.nextIndex;
+    const beforeIncidents = lampState.incidents.length;
     applyLampState(hatch(lampState, tapped, time));
+    if (lampState.nextIndex > beforeNext) {
+      playLampLight();
+      if (isDawnComplete(lampState)) playSunrise();
+    } else if (lampState.incidents.length > beforeIncidents) {
+      playWobbleBonk();
+    }
     return;
   }
   const dx = p.x - gerald.x;
@@ -254,6 +271,7 @@ canvas.addEventListener('pointerdown', (event) => {
 });
 
 window.addEventListener('keydown', (event) => {
+  ensureAudio();
   const key = event.key;
   let dx = 0, dy = 0;
   if (key === 'ArrowLeft') dx = -0.1;
